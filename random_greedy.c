@@ -1,4 +1,5 @@
 #include <math.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -9,6 +10,13 @@
 
 typedef int ta[NMAX][NMAX];
 typedef struct { int u, v, x, y; long double err; } Move;
+
+static volatile sig_atomic_t stop_requested = 0;
+
+static void handle_signal(int sig) {
+    (void)sig;
+    stop_requested = 1;
+}
 
 void AToa(int N, ta A, long double *a) {
     int poz = 1;
@@ -181,9 +189,9 @@ void generate_connected_graph(int n, int K, ta A) {
 long double randomized_greedy(int n, ta A) {
     long double curr_err = evaluate_graph(n, A);
     Move top[5];
-    while (curr_err > INTEGRAL_EPS) {
+    while (curr_err > INTEGRAL_EPS && !stop_requested) {
         int count = 0;
-        for (int u = 0; u < n; u++) {
+        for (int u = 0; u < n && !stop_requested; u++) {
             for (int v = u + 1; v < n; v++) {
                 if (!A[u][v]) continue;
                 for (int x = 0; x < n; x++) {
@@ -210,7 +218,7 @@ long double randomized_greedy(int n, ta A) {
                 }
             }
         }
-        if (count == 0) break;
+        if (stop_requested || count == 0) break;
         Move chosen = top[rand() % count];
         A[chosen.u][chosen.v] = A[chosen.v][chosen.u] = 0;
         A[chosen.x][chosen.y] = A[chosen.y][chosen.x] = 1;
@@ -235,18 +243,35 @@ int main(int argc, char *argv[]) {
         return 1;
     }
 
+    signal(SIGINT, handle_signal);
+    signal(SIGTERM, handle_signal);
+
     srand(seed);
-    ta A;
+    ta A, best_A;
+    long double best_err = 1e18L;
+    int has_best = 0;
+    long long found_count = 0;
     char g6[BUFSIZE];
 
-    for (long long i = 0; i < count; i++) {
+    for (long long i = 0; i < count && !stop_requested; i++) {
         generate_connected_graph(n, K, A);
         long double err = randomized_greedy(n, A);
+        if (!has_best || err < best_err) {
+            best_err = err;
+            memcpy(best_A, A, sizeof(ta));
+            has_best = 1;
+        }
         if (err <= INTEGRAL_EPS) {
+            found_count++;
             BMKencode(n, A, g6);
             printf("%s\n", g6);
             fflush(stdout);
         }
+    }
+
+    if (has_best && (stop_requested || found_count == 0)) {
+        BMKencode(n, best_A, g6);
+        fprintf(stderr, "Najblizszy graf (err=%.10Lf): %s\n", best_err, g6);
     }
 
     return 0;
