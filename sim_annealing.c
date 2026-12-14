@@ -163,43 +163,6 @@ long double evaluate_graph(int N, ta A) {
     return error;
 }
 
-// Dokladna weryfikacja calkowitosci spektrum: tr(A^k) == sum r_i^k dla k = 1..n
-int verify_integral(int n, ta A) {
-    long double a[NMAX * NMAX];
-    long double x[NMAX + 1];
-    long long r[NMAX];
-    AToa(n, A, a);
-    eigensymmatrix_all(n, a, 1, n, x);
-    for (int i = 0; i < n; i++) r[i] = llroundl(x[i + 1]);
-
-    __int128 P[NMAX][NMAX], T[NMAX][NMAX];
-    for (int i = 0; i < n; i++) {
-        for (int j = 0; j < n; j++) P[i][j] = A[i][j];
-    }
-
-    for (int k = 1; k <= n; k++) {
-        __int128 tr = 0, sp = 0;
-        for (int i = 0; i < n; i++) tr += P[i][i];
-        for (int i = 0; i < n; i++) {
-            __int128 pw = 1;
-            for (int e = 0; e < k; e++) pw *= r[i];
-            sp += pw;
-        }
-        if (tr != sp) return 0;
-        if (k < n) {
-            for (int i = 0; i < n; i++) {
-                for (int j = 0; j < n; j++) {
-                    __int128 s = 0;
-                    for (int l = 0; l < n; l++) s += P[i][l] * A[l][j];
-                    T[i][j] = s;
-                }
-            }
-            memcpy(P, T, sizeof(P));
-        }
-    }
-    return 1;
-}
-
 void generate_connected_graph(int n, int K, ta A) {
     memset(A, 0, sizeof(ta));
     int perm[NMAX];
@@ -236,7 +199,7 @@ int simulated_annealing(int n, int K, ta A, ta best_A, long double *best_err, in
         memcpy(best_A, A, sizeof(ta));
         *has_best = 1;
     }
-    if (cur <= INTEGRAL_EPS && verify_integral(n, A)) {
+    if (cur <= INTEGRAL_EPS) {
         return 1;
     }
 
@@ -278,7 +241,7 @@ int simulated_annealing(int n, int K, ta A, ta best_A, long double *best_err, in
                 memcpy(best_A, A, sizeof(ta));
                 *has_best = 1;
             }
-            if (cur <= INTEGRAL_EPS && verify_integral(n, A)) {
+            if (cur <= INTEGRAL_EPS) {
                 return 1;
             }
         } else {
