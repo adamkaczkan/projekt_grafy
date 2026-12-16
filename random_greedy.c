@@ -1,23 +1,66 @@
+/**
+ * @file random_greedy.c
+ * @brief Poszukiwanie spĂłjnych grafĂłw caĹ‚kowitych algorytmem zachĹ‚annym ulosowionym.
+ *
+ * Program generuje zadana liczbe losowych grafow spojnych o n wierzcholkach
+ * i K krawedziach, optymalizuje je za pomoca algorytmu zachlannego ulosowionego
+ * (wybor jednego z 5 najlepszych ruchow) i wypisuje znalezione grafy calkowite
+ * w formacie graph6 na standardowe wyjscie.
+ *
+ * Kompilacja:
+ * @code
+ * gcc -O3 -Wall -Wextra random_greedy.c -o random_greedy -lm
+ * @endcode
+ */
+
 #include <math.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+/** @brief Maksymalna obslugiwana liczba wierzcholkow grafu. */
 #define NMAX 20
+
+/** @brief Rozmiar bufora tekstowego dla reprezentacji graph6. */
 #define BUFSIZE 1024
+
+/** @brief Prog bledu spektralnego uznawany za graf calkowity. */
 #define INTEGRAL_EPS 1e-7L
 
+/** @brief Macierz sasiedztwa grafu o rozmiarze maksymalnym NMAX x NMAX. */
 typedef int ta[NMAX][NMAX];
-typedef struct { int u, v, x, y; long double err; } Move;
 
+/**
+ * @struct Move
+ * @brief Reprezentuje pojedynczy ruch zamiany krawedzi w grafie oraz wynikowy blad.
+ */
+typedef struct {
+    int u;            /**< Pierwszy wierzcholek usuwanej krawedzi. */
+    int v;            /**< Drugi wierzcholek usuwanej krawedzi. */
+    int x;            /**< Pierwszy wierzcholek dodawanej krawedzi. */
+    int y;            /**< Drugi wierzcholek dodawanej krawedzi. */
+    long double err;  /**< Wartosc funkcji bledu spektralnego po wykonaniu ruchu. */
+} Move;
+
+/** @brief Flaga ustawiana przez obsluge sygnalow SIGINT/SIGTERM do bezpiecznego przerwania pracy. */
 static volatile sig_atomic_t stop_requested = 0;
 
+/**
+ * @brief Obsluguje sygnaly zakonczenia procesu (SIGINT, SIGTERM).
+ * @param sig Numer otrzymanego sygnalu.
+ */
 static void handle_signal(int sig) {
     (void)sig;
     stop_requested = 1;
 }
 
+/**
+ * @brief Konwertuje dolny trojkat macierzy sasiedztwa do wektora jednowymiarowego dla eigensymmatrix_all.
+ * @param N Liczba wierzcholkow grafu.
+ * @param A Macierz sasiedztwa grafu (przekatna zostaje wyzerowana).
+ * @param a Wyjsciowy wektor elementow dolnego trojkata indeksowany od 1.
+ */
 void AToa(int N, ta A, long double *a) {
     int poz = 1;
     for (int i = 0; i < N; i++) A[i][i] = 0;
@@ -29,7 +72,18 @@ void AToa(int N, ta A, long double *a) {
     }
 }
 
-// Wersja procedury A. Marciniaka zwracajaca wszystkie wartosci wlasne w x[1..n]
+/**
+ * @brief Wyznacza wybrane wartosci wlasne macierzy symetrycznej (procedura A. Marciniaka).
+ *
+ * Dokonuje trojdiagonalizacji Householdera, a nastepnie wyznacza wartosci wlasne
+ * o indeksach z przedzialu [k1, k2] metoda bisekcji z ciagami Sturma.
+ *
+ * @param n Rozmiar macierzy (liczba wierzcholkow grafu).
+ * @param a Dolny trojkat macierzy zapisany liniowo od indeksu 1 (modyfikowany w miejscu).
+ * @param k1 Indeks najmniejszej wyznaczanej wartosci wlasnej (1 <= k1 <= k2).
+ * @param k2 Indeks najwiekszej wyznaczanej wartosci wlasnej (k2 <= n).
+ * @param x Tablica wynikowa wartosci wlasnych zapisywanych w x[k1..k2].
+ */
 void eigensymmatrix_all(int n, long double *a, int k1, int k2, long double *x) {
     int i, j, k, k3, k4, L, L1, z, cond;
     long double eps, g, h, ma, mn, norm, s, t, u, w;
@@ -106,6 +160,12 @@ void eigensymmatrix_all(int n, long double *a, int k1, int k2, long double *x) {
     }
 }
 
+/**
+ * @brief Koduje macierz sasiedztwa grafu do formatu tekstowego graph6.
+ * @param N Liczba wierzcholkow grafu.
+ * @param A Macierz sasiedztwa grafu.
+ * @param BUFFOR Bufor wyjsciowy na zakodowany napis graph6 (zakonczony znakiem '\0').
+ */
 void BMKencode(int N, ta A, char *BUFFOR) {
     int bit = 32, poz = 1, acc = 0;
     BUFFOR[0] = N + 63;
@@ -124,6 +184,12 @@ void BMKencode(int N, ta A, char *BUFFOR) {
     BUFFOR[poz] = '\0';
 }
 
+/**
+ * @brief Sprawdza spojnosc grafu za pomoca przeszukiwania wszerz (BFS).
+ * @param N Liczba wierzcholkow grafu.
+ * @param A Macierz sasiedztwa grafu.
+ * @return 1 jesli graf jest spojny, 0 w przeciwnym razie.
+ */
 int is_connected(int N, ta A) {
     int visited[NMAX] = {0}, queue[NMAX];
     int head = 0, tail = 0, count = 1;
@@ -143,7 +209,12 @@ int is_connected(int N, ta A) {
     return (count == N);
 }
 
-// Funkcja celu: 0.0 oznacza graf calkowity
+/**
+ * @brief Wylicza blad spektralny grafu (odleglosc wartosci wlasnych od liczb calkowitych).
+ * @param N Liczba wierzcholkow grafu.
+ * @param A Macierz sasiedztwa grafu.
+ * @return Suma wartosci bezwzglednych |lambda_i - round(lambda_i)|; 0.0 oznacza graf calkowity.
+ */
 long double evaluate_graph(int N, ta A) {
     long double a[NMAX * NMAX];
     long double x[NMAX + 1];
@@ -157,6 +228,16 @@ long double evaluate_graph(int N, ta A) {
     return error;
 }
 
+/**
+ * @brief Generuje losowy graf spojny o zadanej liczbie wierzcholkow i krawedzi.
+ *
+ * Najpierw buduje losowe drzewo rozpinajace (n - 1 krawedzi) na losowej permutacji
+ * wierzcholkow, a nastepnie dolosowuje brakujace krawedzie do osiagniecia liczby K.
+ *
+ * @param n Liczba wierzcholkow grafu.
+ * @param K Docelowa liczba krawedzi grafu.
+ * @param A Wyjsciowa macierz sasiedztwa wygenerowanego grafu.
+ */
 void generate_connected_graph(int n, int K, ta A) {
     memset(A, 0, sizeof(ta));
     int perm[NMAX];
@@ -185,7 +266,17 @@ void generate_connected_graph(int n, int K, ta A) {
     }
 }
 
-// Algorytm zachlanny ulosowiony (wybor z top 5 ruchow)
+/**
+ * @brief Uruchamia algorytm zachlanny ulosowiony na zadanym grafie startowym.
+ *
+ * W kazdym kroku przegladane sa wszystkie dopuszczalne zamiany pojedynczej krawedzi
+ * zachowujace spojnosc grafu, a nastepnie losowany jest jeden z maksymalnie 5
+ * najlepszych ruchow obnizajacych blad spektralny.
+ *
+ * @param n Liczba wierzcholkow grafu.
+ * @param A Macierz sasiedztwa grafu (modyfikowana w miejscu do najlepszego osiagnietego stanu).
+ * @return Koncowy blad spektralny grafu wynikowego.
+ */
 long double randomized_greedy(int n, ta A) {
     long double curr_err = evaluate_graph(n, A);
     Move top[5];
@@ -227,6 +318,17 @@ long double randomized_greedy(int n, ta A) {
     return curr_err;
 }
 
+/**
+ * @brief Punkt wejscia programu random_greedy.
+ *
+ * Wczytuje parametry <n> <K> <ile_grafow> <seed>, generuje i optymalizuje zadana
+ * liczbe grafow, wypisuje znalezione grafy calkowite na stdout w formacie graph6,
+ * a przy przerwaniu sygnalem lub braku trafien wypisuje najblizszy graf na stderr.
+ *
+ * @param argc Liczba argumentow wiersza polecen.
+ * @param argv Tablica argumentow wiersza polecen.
+ * @return 0 w przypadku poprawnego zakonczenia, 1 w przypadku bledu argumentow.
+ */
 int main(int argc, char *argv[]) {
     if (argc < 5) {
         fprintf(stderr, "Uzycie: %s <n> <K> <ile_grafow> <seed>\n", argv[0]);

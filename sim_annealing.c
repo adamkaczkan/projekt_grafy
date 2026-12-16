@@ -1,4 +1,18 @@
-// Kompilacja: gcc -O3 -Wall -Wextra -Inauty2_8_9 solution2.c nauty2_8_9/nauty.a -o solution2 -lm
+/**
+ * @file sim_annealing.c
+ * @brief Poszukiwanie spĂłjnych grafĂłw caĹ‚kowitych metodÄ… symulowanego wyĹĽarzania z deduplikacjÄ… nauty.
+ *
+ * Program generuje losowe grafy spojne o n wierzcholkach i K krawedziach,
+ * optymalizuje je za pomoca symulowanego wyzarzania (Simulated Annealing),
+ * kanonizuje znalezione grafy calkowite za pomoca biblioteki nauty i wypisuje
+ * unikalne klasy izomorfizmu w formacie graph6 na standardowe wyjscie.
+ *
+ * Kompilacja:
+ * @code
+ * gcc -O3 -Wall -Wextra -Inauty2_8_9 sim_annealing.c nauty2_8_9/nauty.a -o sim_annealing -lm
+ * @endcode
+ */
+
 #include <math.h>
 #include <signal.h>
 #include <stdint.h>
@@ -7,23 +21,44 @@
 #include <string.h>
 #include "nauty.h"
 
+/** @brief Maksymalna obslugiwana liczba wierzcholkow grafu. */
 #define NMAX 20
+
+/** @brief Rozmiar bufora tekstowego dla reprezentacji graph6. */
 #define BUFSIZE 1024
+
+/** @brief Prog bledu spektralnego uznawany za graf calkowity. */
 #define INTEGRAL_EPS 1e-7L
 
+/** @brief Macierz sasiedztwa grafu o rozmiarze maksymalnym NMAX x NMAX. */
 typedef int ta[NMAX][NMAX];
 
+/** @brief Flaga ustawiana przez obsluge sygnalow SIGINT/SIGTERM do bezpiecznego przerwania pracy. */
 static volatile sig_atomic_t stop_requested = 0;
 
+/**
+ * @brief Obsluguje sygnaly zakonczenia procesu (SIGINT, SIGTERM).
+ * @param sig Numer otrzymanego sygnalu.
+ */
 static void handle_signal(int sig) {
     (void)sig;
     stop_requested = 1;
 }
 
+/**
+ * @brief Zwraca pseudolosowa liczbe zmiennoprzecinkowa z przedzialu [0, 1).
+ * @return Wylosowana wartosc typu double z zakresu [0, 1).
+ */
 static double rnd(void) {
     return rand() / (RAND_MAX + 1.0);
 }
 
+/**
+ * @brief Konwertuje dolny trojkat macierzy sasiedztwa do wektora jednowymiarowego dla eigensymmatrix_all.
+ * @param N Liczba wierzcholkow grafu.
+ * @param A Macierz sasiedztwa grafu (przekatna zostaje wyzerowana).
+ * @param a Wyjsciowy wektor elementow dolnego trojkata indeksowany od 1.
+ */
 void AToa(int N, ta A, long double *a) {
     int poz = 1;
     for (int i = 0; i < N; i++) A[i][i] = 0;
@@ -35,7 +70,18 @@ void AToa(int N, ta A, long double *a) {
     }
 }
 
-// Wersja procedury A. Marciniaka zwracajaca wszystkie wartosci wlasne w x[1..n]
+/**
+ * @brief Wyznacza wybrane wartosci wlasne macierzy symetrycznej (procedura A. Marciniaka).
+ *
+ * Dokonuje trojdiagonalizacji Householdera, a nastepnie wyznacza wartosci wlasne
+ * o indeksach z przedzialu [k1, k2] metoda bisekcji z ciagami Sturma.
+ *
+ * @param n Rozmiar macierzy (liczba wierzcholkow grafu).
+ * @param a Dolny trojkat macierzy zapisany liniowo od indeksu 1 (modyfikowany w miejscu).
+ * @param k1 Indeks najmniejszej wyznaczanej wartosci wlasnej (1 <= k1 <= k2).
+ * @param k2 Indeks najwiekszej wyznaczanej wartosci wlasnej (k2 <= n).
+ * @param x Tablica wynikowa wartosci wlasnych zapisywanych w x[k1..k2].
+ */
 void eigensymmatrix_all(int n, long double *a, int k1, int k2, long double *x) {
     int i, j, k, k3, k4, L, L1, z, cond;
     long double eps, g, h, ma, mn, norm, s, t, u, w;
@@ -112,6 +158,12 @@ void eigensymmatrix_all(int n, long double *a, int k1, int k2, long double *x) {
     }
 }
 
+/**
+ * @brief Koduje macierz sasiedztwa grafu do formatu tekstowego graph6.
+ * @param N Liczba wierzcholkow grafu.
+ * @param A Macierz sasiedztwa grafu.
+ * @param BUFFOR Bufor wyjsciowy na zakodowany napis graph6 (zakonczony znakiem '\0').
+ */
 void BMKencode(int N, ta A, char *BUFFOR) {
     int bit = 32, poz = 1, acc = 0;
     BUFFOR[0] = N + 63;
@@ -130,6 +182,12 @@ void BMKencode(int N, ta A, char *BUFFOR) {
     BUFFOR[poz] = '\0';
 }
 
+/**
+ * @brief Sprawdza spojnosc grafu za pomoca przeszukiwania wszerz (BFS).
+ * @param N Liczba wierzcholkow grafu.
+ * @param A Macierz sasiedztwa grafu.
+ * @return 1 jesli graf jest spojny, 0 w przeciwnym razie.
+ */
 int is_connected(int N, ta A) {
     int visited[NMAX] = {0}, queue[NMAX];
     int head = 0, tail = 0, count = 1;
@@ -149,7 +207,12 @@ int is_connected(int N, ta A) {
     return (count == N);
 }
 
-// Funkcja celu: 0.0 oznacza graf calkowity
+/**
+ * @brief Wylicza blad spektralny grafu (odleglosc wartosci wlasnych od liczb calkowitych).
+ * @param N Liczba wierzcholkow grafu.
+ * @param A Macierz sasiedztwa grafu.
+ * @return Suma wartosci bezwzglednych |lambda_i - round(lambda_i)|; 0.0 oznacza graf calkowity.
+ */
 long double evaluate_graph(int N, ta A) {
     long double a[NMAX * NMAX];
     long double x[NMAX + 1];
@@ -163,6 +226,16 @@ long double evaluate_graph(int N, ta A) {
     return error;
 }
 
+/**
+ * @brief Generuje losowy graf spojny o zadanej liczbie wierzcholkow i krawedzi.
+ *
+ * Najpierw buduje losowe drzewo rozpinajace (n - 1 krawedzi) na losowej permutacji
+ * wierzcholkow, a nastepnie dolosowuje brakujace krawedzie do osiagniecia liczby K.
+ *
+ * @param n Liczba wierzcholkow grafu.
+ * @param K Docelowa liczba krawedzi grafu.
+ * @param A Wyjsciowa macierz sasiedztwa wygenerowanego grafu.
+ */
 void generate_connected_graph(int n, int K, ta A) {
     memset(A, 0, sizeof(ta));
     int perm[NMAX];
@@ -191,7 +264,21 @@ void generate_connected_graph(int n, int K, ta A) {
     }
 }
 
-// Metaheurystyka: Symulowane wyzarzanie (Simulated Annealing) z zachowaniem spojnosci
+/**
+ * @brief Optymalizuje graf w kierunku calkowitosci spektrum metoda symulowanego wyzarzania.
+ *
+ * W kazdej iteracji wykonuje losowa zamiane jednej krawedzi na nie-krawedz z zachowaniem
+ * spojnosci grafu. Gorsze stany sa akceptowane z prawdopodobienstwem exp(-d / T) podczas
+ * chlodzenia temperatury od T = 1.0 do T_min = 0.015. Aktualizuje tez najlepszy napotkany graf.
+ *
+ * @param n Liczba wierzcholkow grafu.
+ * @param K Liczba krawedzi grafu.
+ * @param A Macierz sasiedztwa grafu startowego (modyfikowana w miejscu).
+ * @param best_A Bufor przechowujacy najlepszy dotychczas napotkany graf.
+ * @param best_err Wskaznik na najnizszy dotychczas napotkany blad spektralny.
+ * @param has_best Flaga wskazujaca, czy best_A zostalo juz zainicjalizowane.
+ * @return 1 jesli znaleziono graf calkowity (cur <= INTEGRAL_EPS), 0 w przeciwnym razie.
+ */
 int simulated_annealing(int n, int K, ta A, ta best_A, long double *best_err, int *has_best) {
     long double cur = evaluate_graph(n, A);
     if (!*has_best || cur < *best_err) {
@@ -253,13 +340,21 @@ int simulated_annealing(int n, int K, ta A, ta best_A, long double *best_err, in
     return 0;
 }
 
-
+/**
+ * @struct GraphSet
+ * @brief Tablica haszujaca z adresowaniem otwartym do deduplikacji napisow graph6.
+ */
 typedef struct {
-    char **keys;
-    size_t cap;
-    size_t size;
+    char **keys;  /**< Tablica wskaznikow na przechowywane napisy graph6 (NULL oznacza puste pole). */
+    size_t cap;   /**< Pojemnosc tablicy (potega dwojki). */
+    size_t size;  /**< Liczba zapisanych unikalnych kluczy. */
 } GraphSet;
 
+/**
+ * @brief Oblicza 64-bitowy skrot FNV-1a dla lancucha znakow.
+ * @param s Napis zakonczony znakiem '\0'.
+ * @return Wartosc skrotu 64-bitowego.
+ */
 static uint64_t fnv1a_hash(const char *s) {
     uint64_t h = 14695981039346656037ULL;
     while (*s) {
@@ -269,6 +364,11 @@ static uint64_t fnv1a_hash(const char *s) {
     return h;
 }
 
+/**
+ * @brief Inicjalizuje tablice haszujaca GraphSet.
+ * @param set Wskaznik na strukture GraphSet do zainicjalizowania.
+ * @param initial_cap Minimalna poczatkowa pojemnosc (zaokraglana w gore do potegi dwojki).
+ */
 static void graphset_init(GraphSet *set, size_t initial_cap) {
     set->cap = 1;
     while (set->cap < initial_cap) set->cap <<= 1;
@@ -276,6 +376,10 @@ static void graphset_init(GraphSet *set, size_t initial_cap) {
     set->keys = (char **)calloc(set->cap, sizeof(char *));
 }
 
+/**
+ * @brief Zwalnia cala pamiec zaalokowana przez tablice haszujaca GraphSet.
+ * @param set Wskaznik na strukture GraphSet do zwolnienia.
+ */
 static void graphset_free(GraphSet *set) {
     if (!set->keys) return;
     for (size_t i = 0; i < set->cap; i++) {
@@ -287,6 +391,12 @@ static void graphset_free(GraphSet *set) {
     set->size = 0;
 }
 
+/**
+ * @brief Wstawia napis graph6 do zbioru, jesli jeszcze w nim nie wystepuje.
+ * @param set Wskaznik na strukture GraphSet.
+ * @param key Napis graph6 do wstawienia.
+ * @return 1 jesli klucz byl nowy i zostal dodany, 0 jesli juz istnial lub zabraklo pamieci.
+ */
 static int graphset_insert(GraphSet *set, const char *key) {
     if ((set->size + 1) * 10 >= set->cap * 7) {
         size_t new_cap = set->cap * 2;
@@ -318,6 +428,12 @@ static int graphset_insert(GraphSet *set, const char *key) {
     return 1;
 }
 
+/**
+ * @brief Wyznacza postac kanoniczna grafu przy uzyciu biblioteki nauty.
+ * @param n Liczba wierzcholkow grafu.
+ * @param A Macierz sasiedztwa grafu wejsciowego.
+ * @param canon_A Wyjsciowa macierz sasiedztwa grafu w etykietowaniu kanonicznym.
+ */
 static void canonicalize_graph(int n, ta A, ta canon_A) {
     DYNALLSTAT(graph, g, g_sz);
     DYNALLSTAT(graph, cg, cg_sz);
@@ -363,6 +479,18 @@ static void canonicalize_graph(int n, ta A, ta canon_A) {
     DYNFREE(orbits, orbits_sz);
 }
 
+/**
+ * @brief Punkt wejscia programu sim_annealing.
+ *
+ * Wczytuje parametry <n> <K> <ile_grafow> <seed> (0 oznacza petle nieskonczona),
+ * uruchamia kolejne restarty symulowanego wyzarzania, kanonizuje i deduplikuje
+ * znalezione grafy calkowite przed wypisaniem na stdout w formacie graph6.
+ * Przy przerwaniu sygnalem lub braku trafien wypisuje najblizszy graf na stderr.
+ *
+ * @param argc Liczba argumentow wiersza polecen.
+ * @param argv Tablica argumentow wiersza polecen.
+ * @return 0 w przypadku poprawnego zakonczenia, 1 w przypadku bledu argumentow.
+ */
 int main(int argc, char *argv[]) {
     if (argc < 5) {
         fprintf(stderr, "Uzycie: %s <n> <K> <ile_grafow> <seed>\n", argv[0]);
